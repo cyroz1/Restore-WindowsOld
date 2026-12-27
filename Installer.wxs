@@ -1,0 +1,21 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Restore WindowsOld" Version="2.0.0" Manufacturer="cyroz1"
+           UpgradeCode="5901544D-E03B-4633-8FED-934DFA984233" Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Restore WindowsOld is installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="none" />
+    <Icon Id="Restore.ico" SourceFile="App\Restore.ico" />
+    <Property Id="ARPPRODUCTICON" Value="Restore.ico" />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Restore WindowsOld">
+        <Component Id="Application" Guid="4916FAE3-A11D-4B88-9E92-63078792FBCC" Bitness="always64">
+          <File Id="AppFile" Source="dist\Restore.exe" KeyPath="yes">
+            <Shortcut Id="StartLink" Directory="ProgramMenuFolder" Name="Restore WindowsOld"
+                      WorkingDirectory="INSTALLFOLDER" Icon="Restore.ico" Advertise="yes" />
+          </File>
+        </Component>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <Feature Id="Main"><ComponentRef Id="Application"/></Feature>
+  </Package>
+</Wix>

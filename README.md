@@ -1,111 +1,68 @@
-# Restore-WindowsOld
+# Restore WindowsOld
 
-**[Download Restore-WindowsOld.bat from the latest release](https://github.com/cyroz1/Restore-WindowsOld/releases/latest/download/Restore-WindowsOld.bat)** · [Release notes](https://github.com/cyroz1/Restore-WindowsOld/releases/latest)
+**[Install for Windows x64](https://github.com/cyroz1/Restore-WindowsOld/releases/latest/download/Restore-WindowsOld-x64.msi)** · [Portable EXE](https://github.com/cyroz1/Restore-WindowsOld/releases/latest/download/Restore.exe) · [Release notes](https://github.com/cyroz1/Restore-WindowsOld/releases/latest)
 
-Move missing programs, user files, settings and shortcuts from a previous Windows installation into a fresh Windows installation. One batch file contains the entire restore script and launches the latest [UltimateWinUI installer](https://github.com/cyroz1/UltimateWinUI/releases/latest) after a successful transfer.
+Restore WindowsOld is a native WinUI 3 app for recovering missing files from a previous Windows installation. It keeps the source intact and never replaces an existing destination file. The installer adds a Start menu shortcut and an entry in Windows Settings under Installed apps. The portable download includes the same application.
+
+> [!IMPORTANT]
+> Use only a trusted backup. Old installations can contain executable files, extensions and shortcuts. The app requests administrator access at launch. Builds are unsigned. Check the SHA-256 digest on the release page before running a download.
+
+## Recover files
+
+1. Open **Restore WindowsOld** from Start, or launch **Restore.exe**. Approve the Windows administrator prompt.
+2. On **Recovery**, choose a folder such as `C:\Windows.old`, `D:\Windows.old`, `E:\Backups\Old PC` or the root of a dedicated previous installation drive. The selected folder must directly contain Users or Program Files. Selecting an entire drive includes other eligible items at its root.
+3. Check the destination and available space. The destination is the current Windows system drive. Use **Settings** to change options for this session.
+4. Select **Scan files**. Review the estimated size, errors and planned destinations in **Activity logs**. Scanning writes a log and does not copy your files.
+5. Select **Recover missing files**. The app shows the current path, progress, copied bytes, existing items and errors. Cancel stops between operations. You can scan again to pick up missing items.
+6. Open **Recovered files** and inspect the **Review** folder. Check for errors before retiring the original drive.
+
+## What happens to each item
+
+| Situation | Action |
+| --- | --- |
+| Missing file | Copy to a temporary file beside the destination, compare SHA-256 hashes of the main data streams and rename into place without replacement. |
+| Existing file, including a different version | Leave the destination untouched. The old version remains on the source drive. |
+| Existing folder | By default, look for missing files inside. Enable **Skip existing folders** to skip existing application and personal subfolders as a unit. |
+| Missing profile on this PC | Copy under Review to avoid exposing a new profile directory or associating it with the wrong Windows account. |
+| Access denied | Log the error. Optional backup mode can retry eligible items into a separate review directory. |
+| Links, junctions, legacy staging directories | Skip and log them. |
+| Cloud-only file | Use the original cloud provider to obtain its contents. A placeholder alone does not contain the data. |
+
+The app checks Program Files, Program Files (x86), ProgramData, Users and other eligible top-level items. It recognizes Public and Default, personal folders, AppData Local, LocalLow and Roaming, and both Start menu paths. Even with folder skipping enabled, it looks inside these shared containers.
+
+The Windows folder, boot and recovery directories, system volume information, recycle bin, paging files and setup remnants are excluded. Selected Windows-managed data, package directories, profile registry hives, Codex state and Startup entries go to Review. Check the plan for exact paths.
+
+### Settings
+
+- **Skip existing folders** preserves the earlier folder-level behavior. Leave it off to fill gaps such as missing screenshots in an existing Pictures folder.
+- **Retry protected items** uses Windows Robocopy backup mode for eligible access errors, with no replacement of existing files. Output goes under `Review\Protected`. These operations report Robocopy status separately and do not have individual SHA-256 checks. Backup copies may need additional free space. Windows can still deny access.
+- **Install UltimateWinUI** downloads the latest stable [UltimateWinUI](https://github.com/cyroz1/UltimateWinUI/releases/latest) installer for the system architecture after a successful pass. The app checks the GitHub release URL and SHA-256 digest before launching setup. This optional step needs internet access.
 
 > [!WARNING]
-> **Confirming the selected source starts moving files immediately.** Use a backup. Moving files out of a bootable installation can break it. There is no preview prompt or automatic rollback. Back up important files first. Only restore a trusted installation, since the script can bring back executables and startup shortcuts.
+> UltimateWinUI Cleanup can delete Windows.old and installed Xbox games. Do not use it until your files are safe.
 
-## Run it
+## Logs and recovery after interruption
 
-1. Locate the previous installation. It must contain a direct `Users` or `Program Files` folder.
-2. Download the batch file above. Double-click it and approve the Windows UAC prompt.
-3. Choose the installation folder, such as `C:\Windows.old`, `D:\Windows.old`, `E:\Backups\Old PC` or the root of a dedicated backup drive. Choose the parent of `Users`, not the Users folder itself. If you select a drive root, other eligible root items will also move.
-4. Check both paths. Choose **Yes** to move files to the running Windows system drive. Cancel the picker or choose **No** to exit without moving files or launching setup.
-5. Review the transfer summary and follow the UltimateWinUI setup prompts. Setup requires internet access and x64 or ARM64 Windows.
-6. Check your files, shortcuts and applications. Review anything left in the selected folder before deleting it.
+Logs are local and contain full paths. Keep them private. The app writes to the profile running the elevated process.
 
-> [!CAUTION]
-> UltimateWinUI's **Cleanup** feature can delete Windows.old and installed Xbox games. The batch file launches setup and does not run Cleanup.
-
-## Selecting a source and moving across drives
-
-Use a local fixed or removable drive. The picker rejects network drives, links, mounted folder paths and the active system drive root. On the system drive, keep the backup outside Windows, Users, Program Files, Program Files (x86) and ProgramData. The destination is always the current Windows drive.
-
-- **Same drive** uses filesystem moves. The app does not copy and rehash each file.
-- **Different drive letters** use a temporary `.restore-*` entry next to each missing destination. The script copies files, compares SHA-256 hashes of the main data streams, and skips nested links and junctions. It renames the staged entry into place only after verification, checks each source file again before deleting it and removes only empty source directories. Allow enough free space for the data being restored.
-- **Interrupted transfers** can leave a staging entry or duplicate files. Copy or verification errors before publication leave the source entry intact. A later deletion error can leave some originals behind. Review both paths before cleaning up. Reruns skip destinations that already exist.
-
-## What moves and what stays
-
-The script compares names at the destination. It does not compare timestamps, sizes or file contents. Anything already present when the script runs counts as existing, including software installed after Windows setup.
-
-| Destination | Action |
+| Location | Contents |
 | --- | --- |
-| Missing file | Move the file to the equivalent path. |
-| Missing folder | Move the folder as a unit on the same drive. See cross-drive behavior below. |
-| Existing file | Leave both versions where they are. |
-| Existing ordinary folder | Skip the entire old folder, including unique files inside it. |
-| Existing structural folder listed below | Inspect its immediate children and apply the same rules to each. |
+| `%LOCALAPPDATA%\Restore-WindowsOld\Logs` | Scan plans, verified file hashes, skipped paths, cancellation and errors |
+| `%LOCALAPPDATA%\Restore-WindowsOld\Review` | Items kept outside live locations |
 
-For example, if `C:\Program Files\Google` exists, everything under the old Google folder stays in the selected source. If `C:\Program Files\Steam` is missing, the whole Steam folder moves. An existing Documents folder is inspected, but an existing `Documents\Projects` folder is skipped as a unit.
+Search logs for `PLAN`, `EXISTS`, `VERIFIED`, `BACKUP` and `ERROR`. A hard interruption may leave a `.recover-*.tmp` file. Its name is deterministic for that destination. A retry reports the conflict instead of accumulating extra copies. Check the corresponding STAGE entry and preserve the source before moving any incomplete file aside.
 
-## Restore order and coverage
+Version 1 used whole-folder `.restore-<GUID>` staging copies. Do not bulk-delete them. Verify their contents against an independent copy first, including alternate streams. Version 2 does not create those folders or remove old ones automatically. The repository batch file is a compatibility launcher that opens an installed or adjacent copy of the app, or links to the release page.
 
-The script checks **Program Files**, **Program Files (x86)**, **ProgramData** and **Users**, in that order. It then checks other items at the root of the selected installation. Each destination keeps the same relative path on the system drive.
+Moving data between Windows installations cannot recreate accounts, register services, transfer every permission, restore licenses or decrypt data tied to the old account. Reinstall applications and drivers as needed.
 
-### Profiles and personal files
+## Build and test
 
-The script matches folders under Users by name, including Public and Default. A missing profile moves whole, including any registry hive files. Moving a profile does not create a Windows account or associate it with a new username.
+Use an x64 Windows machine with .NET 8 SDK and WiX 5.0.2 on PATH. The build uses a self-contained Windows App SDK deployment.
 
-Inside an existing profile, the script excludes `NTUSER.*` and checks the contents of these existing folders.
-
-- Desktop, Public Desktop, Documents, Downloads, Music, Pictures and Videos
-- Favorites, Links, Contacts, Saved Games, Searches and 3D Objects
-- OneDrive, Libraries, AccountPictures and AppData
-
-Missing custom folders and loose files can move too. Desktop shortcuts follow the same name checks as other files.
-
-### AppData and Start menus
-
-The script looks inside `AppData\Local`, `AppData\LocalLow` and `AppData\Roaming`. Existing application folders are skipped, including an existing `Local\Programs` folder.
-
-It also checks the intermediate directories along both Start menu paths, including the Start Menu and Programs directories themselves.
-
-| Scope | Path relative to the system drive |
-| --- | --- |
-| Per user | `Users\<name>\AppData\Roaming\Microsoft\Windows\Start Menu\Programs` |
-| All users | `ProgramData\Microsoft\Windows\Start Menu\Programs` |
-
-Missing shortcuts and folders can move. Existing subfolders under Programs, including Startup, are skipped. A missing Startup folder can move with all its shortcuts.
-
-### Other drive-root items
-
-The final pass can move missing folders such as `C:\Games`, `C:\Tools` and `C:\Projects`, along with eligible loose files. It skips the four locations already processed and these names.
-
-```text
-Windows                 Windows.old             Recovery
-Boot                    EFI                     System Volume Information
-$Recycle.Bin            $Windows.~BT            $Windows.~WS
-PerfLogs                Documents and Settings  Config.Msi
-bootmgr                 BOOTNXT                 pagefile.sys
-hiberfil.sys            swapfile.sys            DumpStack.log.tmp
+```powershell
+dotnet tool install --global wix --version 5.0.2
+.\Build.ps1
 ```
 
-## How the launcher works
-
-The batch file passes its full path to an elevated Windows PowerShell process using an encoded command. PowerShell reads the code after the `:RESTORE_PAYLOAD` marker in the same file and runs it in memory with `-Apply -IncludeRoot`. The launcher waits for the process to exit and pauses before closing.
-
-The embedded PowerShell supports preview, profile mapping, an alternate root and skipping setup. The double-click launcher uses fixed settings and does not forward command-line arguments. Adding a preview switch to the batch filename will **not** prevent moves.
-
-The script checks the base directories, creates missing destination containers as needed and includes hidden entries. It skips links and junctions it encounters directly. On the same drive, links inside a folder moved whole are not individually checked.
-
-## Results and troubleshooting
-
-| Counter | Meaning |
-| --- | --- |
-| Preview | Proposed moves in the embedded script's preview mode. Normally zero when double-clicked. |
-| Moved | Entries transferred successfully. A whole folder counts once. |
-| Skipped | Entries left in place because of a collision or link. Explicit exclusions do not count. |
-| Failed | Transfer errors, such as access denied or a locked file. |
-
-Individual transfer errors generally allow other entries to continue. A failed transfer prevents setup from launching. Earlier moves remain in place even if a later transfer or setup fails. If you run the batch file again, it checks the current destination and can launch setup again even when zero files move.
-
-Moving program files does not register services, install drivers, migrate registry settings, repair permissions or restore licenses. Some apps may need reinstallation. Old shortcuts can still point to a previous username or drive.
-
-## UltimateWinUI setup
-
-After a successful transfer pass, the script queries GitHub for the latest stable UltimateWinUI release. It requires one matching x64 or ARM64 installer, checks its download URL and compares the downloaded file's SHA-256 hash with the digest published by GitHub. A mismatch stops setup.
-
-The script launches the verified installer, waits for it to finish, reports a nonzero exit code as an error and attempts to remove the temporary installer afterward. A network or installer failure does not undo the migration.
+Run `dotnet run --project Tests` to test the copy engine in temporary directories. Build outputs are in `dist`. Remove the installed app through **Settings → Apps → Installed apps**. Keep or remove your recovery logs and reviewed files separately.
