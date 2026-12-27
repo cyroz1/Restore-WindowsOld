@@ -2,20 +2,30 @@
 
 **[Download Restore-WindowsOld.bat from the latest release](https://github.com/cyroz1/Restore-WindowsOld/releases/latest/download/Restore-WindowsOld.bat)** · [Release notes](https://github.com/cyroz1/Restore-WindowsOld/releases/latest)
 
-Move missing programs, user files, settings and shortcuts from Windows.old into a fresh Windows installation. One batch file contains the entire restore script and launches the latest [UltimateWinUI installer](https://github.com/cyroz1/UltimateWinUI/releases/latest) after a successful transfer.
+Move missing programs, user files, settings and shortcuts from a previous Windows installation into a fresh Windows installation. One batch file contains the entire restore script and launches the latest [UltimateWinUI installer](https://github.com/cyroz1/UltimateWinUI/releases/latest) after a successful transfer.
 
 > [!WARNING]
-> **Approving the administrator prompt starts moving files immediately.** There is no preview prompt or automatic rollback. Back up important files first. Only restore a trusted installation, since the script can bring back executables and startup shortcuts.
+> **Confirming the selected source starts moving files immediately.** Use a backup. Moving files out of a bootable installation can break it. There is no preview prompt or automatic rollback. Back up important files first. Only restore a trusted installation, since the script can bring back executables and startup shortcuts.
 
 ## Run it
 
-1. Check that Windows.old exists on the current Windows system drive, usually `C:\Windows.old`.
+1. Locate the previous installation. It must contain a direct `Users` or `Program Files` folder.
 2. Download the batch file above. Double-click it and approve the Windows UAC prompt.
-3. Review the transfer summary and follow the UltimateWinUI setup prompts. Setup requires internet access and x64 or ARM64 Windows.
-4. Check your files, shortcuts and applications. Review anything left in Windows.old before deleting it.
+3. Choose the installation folder, such as `C:\Windows.old`, `D:\Windows.old`, `E:\Backups\Old PC` or the root of a dedicated backup drive. Choose the parent of `Users`, not the Users folder itself. If you select a drive root, other eligible root items will also move.
+4. Check both paths. Choose **Yes** to move files to the running Windows system drive. Cancel the picker or choose **No** to exit without moving files or launching setup.
+5. Review the transfer summary and follow the UltimateWinUI setup prompts. Setup requires internet access and x64 or ARM64 Windows.
+6. Check your files, shortcuts and applications. Review anything left in the selected folder before deleting it.
 
 > [!CAUTION]
 > UltimateWinUI's **Cleanup** feature can delete Windows.old and installed Xbox games. The batch file launches setup and does not run Cleanup.
+
+## Selecting a source and moving across drives
+
+Use a local fixed or removable drive. The picker rejects network drives, links, mounted folder paths and the active system drive root. On the system drive, keep the backup outside Windows, Users, Program Files, Program Files (x86) and ProgramData. The destination is always the current Windows drive.
+
+- **Same drive** uses filesystem moves. The app does not copy and rehash each file.
+- **Different drive letters** use a temporary `.restore-*` entry next to each missing destination. The script copies files, compares SHA-256 hashes of the main data streams, and skips nested links and junctions. It renames the staged entry into place only after verification, checks each source file again before deleting it and removes only empty source directories. Allow enough free space for the data being restored.
+- **Interrupted transfers** can leave a staging entry or duplicate files. Copy or verification errors before publication leave the source entry intact. A later deletion error can leave some originals behind. Review both paths before cleaning up. Reruns skip destinations that already exist.
 
 ## What moves and what stays
 
@@ -24,16 +34,16 @@ The script compares names at the destination. It does not compare timestamps, si
 | Destination | Action |
 | --- | --- |
 | Missing file | Move the file to the equivalent path. |
-| Missing folder | Move the entire folder in one operation, without filtering its contents individually. |
+| Missing folder | Move the folder as a unit on the same drive. See cross-drive behavior below. |
 | Existing file | Leave both versions where they are. |
 | Existing ordinary folder | Skip the entire old folder, including unique files inside it. |
 | Existing structural folder listed below | Inspect its immediate children and apply the same rules to each. |
 
-For example, if `C:\Program Files\Google` exists, everything under the old Google folder stays in Windows.old. If `C:\Program Files\Steam` is missing, the whole Steam folder moves. An existing Documents folder is inspected, but an existing `Documents\Projects` folder is skipped as a unit.
+For example, if `C:\Program Files\Google` exists, everything under the old Google folder stays in the selected source. If `C:\Program Files\Steam` is missing, the whole Steam folder moves. An existing Documents folder is inspected, but an existing `Documents\Projects` folder is skipped as a unit.
 
 ## Restore order and coverage
 
-The script checks **Program Files**, **Program Files (x86)**, **ProgramData** and **Users**, in that order. It then checks other items at the root of Windows.old. Each destination keeps the same relative path on the system drive.
+The script checks **Program Files**, **Program Files (x86)**, **ProgramData** and **Users**, in that order. It then checks other items at the root of the selected installation. Each destination keeps the same relative path on the system drive.
 
 ### Profiles and personal files
 
@@ -79,7 +89,7 @@ The batch file passes its full path to an elevated Windows PowerShell process us
 
 The embedded PowerShell supports preview, profile mapping, an alternate root and skipping setup. The double-click launcher uses fixed settings and does not forward command-line arguments. Adding a preview switch to the batch filename will **not** prevent moves.
 
-The script checks the base directories, creates missing destination containers as needed and includes hidden entries. It skips links and junctions it encounters directly. Links inside a folder moved whole are not individually checked.
+The script checks the base directories, creates missing destination containers as needed and includes hidden entries. It skips links and junctions it encounters directly. On the same drive, links inside a folder moved whole are not individually checked.
 
 ## Results and troubleshooting
 

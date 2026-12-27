@@ -2,7 +2,8 @@
 setlocal DisableDelayedExpansion
 set "RESTORE_FILE=%~f0"
 set "PS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
-"%PS%" -NoProfile -Command "try { $enc=[Text.Encoding]::Unicode; $path=[Convert]::ToBase64String($enc.GetBytes($env:RESTORE_FILE)); $cmd={ try { $file=[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('PATH64')); $body=([IO.File]::ReadAllText($file) -split '(?m)^:RESTORE_PAYLOAD\r?$',2)[1]; if (!$body) { throw 'Missing restore script' }; & ([scriptblock]::Create($body)) -Apply -IncludeRoot; exit 0 } catch { Write-Error $_; Read-Host 'Press Enter to close'; exit 1 } }.ToString().Replace('PATH64',$path); $encoded=[Convert]::ToBase64String($enc.GetBytes($cmd)); $p=Start-Process -FilePath $env:PS -Verb RunAs -ArgumentList ('-NoProfile -OutputFormat Text -EncodedCommand '+$encoded) -Wait -PassThru -ErrorAction Stop; exit $p.ExitCode } catch { Write-Error $_; exit 1 }"
+"%PS%" -NoProfile -Command "try { $enc=[Text.Encoding]::Unicode; $path=[Convert]::ToBase64String($enc.GetBytes($env:RESTORE_FILE)); $cmd={ try { $file=[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('PATH64')); $body=([IO.File]::ReadAllText($file) -split '(?m)^:RESTORE_PAYLOAD\r?$',2)[1]; if (!$body) { throw 'Missing restore script' }; & ([scriptblock]::Create($body)) -Apply -IncludeRoot; exit 0 } catch { Write-Error $_; Read-Host 'Press Enter to close'; exit 1 } }.ToString().Replace('PATH64',$path); $encoded=[Convert]::ToBase64String($enc.GetBytes($cmd)); $p=Start-Process -FilePath $env:PS -Verb RunAs -ArgumentList ('-NoProfile -STA -OutputFormat Text -EncodedCommand '+$encoded) -Wait -PassThru -ErrorAction Stop; exit $p.ExitCode } catch { Write-Error $_; exit 1 }"
+if "%errorlevel%"=="2" ( echo Restore cancelled. & pause & exit /b 2 )
 if errorlevel 1 (
     echo Restore was cancelled or encountered an error.
     pause
@@ -12,12 +13,13 @@ echo Restore completed.
 pause
 exit /b 0
 :RESTORE_PAYLOAD
-# Preview by default. Run elevated with -Apply to move on the same volume.
+# Preview by default. Run elevated with -Apply to move from a selected installation.
 # -ProfileMap @{oldname='newname'} redirects an old profile to an existing profile.
 # -IncludeRoot adds custom drive-root items. Review preview first.
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [string]$Root = "$env:SystemDrive\",
+    [string]$SourcePath,
     [hashtable]$ProfileMap = @{},
     [switch]$IncludeRoot, [switch]$SkipInstall,
     [switch]$Apply
@@ -25,7 +27,36 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $Root = (Get-Item -LiteralPath $Root -Force).FullName
-$old = Join-Path $Root 'Windows.old'
+$interactive = !$SourcePath
+if ($interactive) {
+    Add-Type -AssemblyName System.Windows.Forms
+    $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+    $dialog.Description = 'Choose the previous installation folder containing Users or Program Files (for example D:\Windows.old or D:\).'
+    $dialog.ShowNewFolderButton = $false
+    try {
+        if ($dialog.ShowDialog() -ne 'OK') { exit 2 }
+        $SourcePath = $dialog.SelectedPath
+    } finally { $dialog.Dispose() }
+}
+$sourceInfo = Get-Item -LiteralPath $SourcePath -Force
+if ($sourceInfo -isnot [IO.DirectoryInfo] -or $sourceInfo.FullName -notmatch '^[A-Za-z]:\\') { throw 'Choose a local folder.' }
+$old = $sourceInfo.FullName
+$drive = $sourceInfo.Root.FullName
+if (([IO.DriveInfo]::new($drive)).DriveType -notin 'Fixed','Removable') { throw 'Select a local or external disk.' }
+for ($ancestor=$sourceInfo; $ancestor; $ancestor=$ancestor.Parent) {
+    if ($ancestor.Attributes -band 1024) { throw 'Choose the real folder, not a link or mount point.' }
+}
+$prefix = $Root.TrimEnd('\') + '\'
+if ($old.TrimEnd('\') -eq $Root.TrimEnd('\') -or $Root.StartsWith(($old.TrimEnd('\')+'\'),[StringComparison]::OrdinalIgnoreCase)) { throw 'Source and destination overlap.' }
+if ($old.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase) -and $old.Substring($prefix.Length).Split('\')[0] -in 'Users','Program Files','Program Files (x86)','ProgramData','Windows') {
+    throw 'Move the backup outside the active Windows, profile and program folders before restoring.'
+}
+$crossDrive = $drive -ne [IO.Path]::GetPathRoot($Root)
+if (!([IO.Directory]::Exists((Join-Path $old 'Users')) -or [IO.Directory]::Exists((Join-Path $old 'Program Files')))) { throw 'Select the parent containing Users or Program Files.' }
+if ($interactive) {
+    $msg = "Move missing items from $old to $Root including custom root items?`n`nTransferred files will be removed from the source. This can break a bootable installation. Use a backup only."
+    if ([Windows.Forms.MessageBox]::Show($msg,'Confirm restore','YesNo','Warning','Button2') -ne 'Yes') { exit 2 }
+}
 $menu = 'AppData\Roaming\Microsoft\Windows\Start Menu'
 $systemMenu = 'ProgramData\Microsoft\Windows\Start Menu'
 $counts = @{Preview=0; Moved=0; Skipped=0; Failed=0}
@@ -42,6 +73,48 @@ function Test-ContainerPath($path) {
 function Write-Result($status,$source,$dest,$reason) {
     $counts[$status]++
     [pscustomobject]@{Status=$status; Source=$source; Destination=$dest; Reason=$reason}
+}
+# Stage each missing entry on the destination volume before publishing it.
+function Copy-VerifiedEntry($from,$to,$plan) {
+    $attrs = [IO.File]::GetAttributes($from)
+    if ($attrs -band 1024) {
+        Write-Result Skipped $from $to 'Link or junction'
+        return
+    }
+    if ($attrs -band 16) {
+        [void][IO.Directory]::CreateDirectory($to)
+        foreach ($child in ([IO.DirectoryInfo]$from).GetFileSystemInfos()) {
+            Copy-VerifiedEntry $child.FullName (Join-Path $to $child.Name) $plan
+        }
+        [IO.Directory]::SetLastWriteTimeUtc($to,[IO.Directory]::GetLastWriteTimeUtc($from))
+        $plan.Add(@{Path=$from; Directory=$true})
+    } else {
+        $lock = [IO.File]::OpenRead($from)
+        try {
+            [IO.File]::Copy($from,$to,$false)
+            $hash = (Get-FileHash -InputStream $lock -Algorithm SHA256).Hash
+            if ($hash -ne (Get-FileHash -LiteralPath $to -Algorithm SHA256).Hash) { throw "Verification failed for $from" }
+            $plan.Add(@{Path=$from; Directory=$false; Hash=$hash})
+        } finally { $lock.Dispose() }
+    }
+}
+function Move-VerifiedEntry($from,$to,$isFolder) {
+    $stage = Join-Path ([IO.Path]::GetDirectoryName($to)) ('.restore-' + [guid]::NewGuid())
+    $plan = [Collections.Generic.List[object]]::new()
+    try {
+        Copy-VerifiedEntry $from $stage $plan
+        if ($isFolder) { [IO.Directory]::Move($stage,$to) }
+        else { [IO.File]::Move($stage,$to) }
+    } catch { throw "Source retained. Check staging path $stage. $_" }
+    foreach ($entry in $plan) {
+        $path = $entry.Path
+        if ($entry.Directory) {
+            if (![IO.Directory]::GetFileSystemEntries($path).Length) { [IO.Directory]::Delete($path,$false) }
+        } else {
+            if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $entry.Hash) { throw "Source changed, retained $path" }
+            [IO.File]::Delete($path)
+        }
+    }
 }
 function Invoke-Transfer($source,$dest,$kind) {
     if (!(Test-ContainerPath $source)) { return }
@@ -94,7 +167,8 @@ function Invoke-Transfer($source,$dest,$kind) {
                 [void][IO.Directory]::CreateDirectory($dest)
                 $exists = Test-ContainerPath $dest
             }
-            if ($folder) { [IO.Directory]::Move($src,$dst) }
+            if ($crossDrive) { Move-VerifiedEntry $src $dst $folder }
+            elseif ($folder) { [IO.Directory]::Move($src,$dst) }
             else { [IO.File]::Move($src,$dst) }
             Write-Result Moved $src $dst ''
         } catch { Write-Result Failed $src $dst $_.Exception.Message }
